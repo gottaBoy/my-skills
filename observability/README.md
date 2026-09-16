@@ -156,6 +156,18 @@
       <td>前端、云端 ZOTA、安全、安装平台、测试</td>
       <td><code>implemented/local-verified</code>：前端回归与浏览器模拟、后端真实集成通过，未部署或实车验收</td>
     </tr>
+    <tr>
+      <td><a href="31-snapshot-recorder-memory-analysis-20260916.md">31-snapshot-recorder-memory-analysis-20260916.md</a></td>
+      <td>Snapshot Recorder 的内存 append、DDS 复制、写入粒度、持锁导出、容量与丢帧归因</td>
+      <td>车端数据闭环、ROS2/C++、可观测性、测试、现场支持</td>
+      <td><code>analysis/unverified</code>：源码分析已记录，未修改业务代码，现场根因和性能待验证</td>
+    </tr>
+    <tr>
+      <td><a href="32-snapshot-recorder-optimization-plan-20260916.md">32-snapshot-recorder-optimization-plan-20260916.md</a></td>
+      <td>锁外事件快照、历史保留、H.264 处理、字节预算、分阶段实施和验收门槛</td>
+      <td>车端数据闭环、ROS2/C++、测试、发布负责人</td>
+      <td><code>design/recorded</code>：优化方案已记录，代码实现、压测和实车验收未完成</td>
+    </tr>
   </tbody>
 </table>
 
@@ -213,6 +225,8 @@
 - [enrollment 兼容性修复与验证](28-zota-enrollment-compatibility-hardening-20260915.md)
 - [enrollment 单配置文件与凭证互斥](29-zota-enrollment-single-config-20260915.md)
 - [enrollment 前端管理与永久令牌](30-zota-enrollment-web-20260916.md)
+- [Snapshot Recorder 内存写入与丢帧分析](31-snapshot-recorder-memory-analysis-20260916.md)
+- [Snapshot Recorder 优化实施方案](32-snapshot-recorder-optimization-plan-20260916.md)
 - [enrollment 当前架构图](diagrams/zota-enrollment-20260915/current.architecture.html)
 - [enrollment 建议修正时序](diagrams/zota-enrollment-20260915/proposed.sequence.html)
 - [车端控制与视频现状](../full-link-observability.md#914-车端控制视频与-ebpf-实施设计)
