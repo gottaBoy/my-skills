@@ -228,10 +228,10 @@ dev → staging → validation → production
 | 模块 | Catalog Type | Bundle Part | Manifest Part | Agent Handler | 默认 target_dir |
 |------|-------------|:--:|:--:|:--:|------|
 | aura | container | docker | docker | ModeDocker | — |
-| systemd_service | systemd_service | archive | archive | ModeArchive | /home/nvidia/zeron/manifest/systemd_service |
-| calibration | calibration | archive | archive | ModeArchive | /home/nvidia/zeron/manifest/calibration |
-| config | config | archive | archive | ModeArchive | /home/nvidia/zeron/manifest/config |
-| models | archive | archive | archive | ModeArchive | /home/nvidia/zeron/manifest/models |
+| systemd_service | systemd_service | archive | archive | ModeArchive | /opt/zeron/manifest/systemd_service |
+| calibration | calibration | archive | archive | ModeArchive | /opt/zeron/manifest/calibration |
+| config | config | archive | archive | ModeArchive | /opt/zeron/manifest/config |
+| models | archive | archive | archive | ModeArchive | /opt/zeron/manifest/models |
 
 manifest.yml 中的 metadata.target_dir 优先级高于默认值；若两者都为空，报错。
 
@@ -347,7 +347,7 @@ modules:
     version: "0.0.1"
     enabled: true
     metadata:
-      target_dir: "/home/nvidia/zeron/manifest/systemd_service/"
+      target_dir: "/opt/zeron/manifest/systemd_service/"
       restart_container: "false"
 ```
 
@@ -449,7 +449,7 @@ zota-cli archive rollback --module calibration --version 3
 archive 类型模块在更新前会自动备份到 `.zota/backups/{module}/`，保留最近 3 个版本：
 
 ```
-/home/nvidia/zeron/
+/opt/zeron/
 ├── manifest/                     ← Docker mount（干净，只有当前版本）
 │   ├── systemd_service/
 │   ├── models/
