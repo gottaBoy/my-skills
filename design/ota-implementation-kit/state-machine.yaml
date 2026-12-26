@@ -1,0 +1,154 @@
+schema_version: ota.state-machine/v1
+name: vehicle-ota-task
+initial_state: Idle
+terminal_states:
+  - Success
+  - PartiallySucceeded
+  - Cancelled
+  - ManualIntervention
+states:
+  - id: Idle
+    category: waiting
+  - id: Inventorying
+    category: preparing
+  - id: Validating
+    category: preparing
+  - id: WaitingForSchedule
+    category: waiting
+  - id: WaitingForConditions
+    category: waiting
+  - id: Downloading
+    category: executing
+  - id: Verifying
+    category: executing
+  - id: ReadyToInstall
+    category: executing
+  - id: Installing
+    category: executing
+  - id: Activating
+    category: executing
+  - id: HealthChecking
+    category: verifying
+  - id: RetryScheduled
+    category: recovery
+  - id: Paused
+    category: recovery
+  - id: Recovery
+    category: recovery
+  - id: VersionConflict
+    category: recovery
+  - id: EvidenceIncomplete
+    category: recovery
+  - id: ManualIntervention
+    category: terminal
+  - id: PartiallySucceeded
+    category: terminal
+  - id: Success
+    category: terminal
+  - id: Cancelled
+    category: terminal
+transitions:
+  - from: Idle
+    event: task_received
+    to: Inventorying
+    persist_before_action: true
+  - from: Inventorying
+    event: inventory_ready
+    to: Validating
+    persist_before_action: true
+  - from: Validating
+    event: incompatible
+    to: Cancelled
+    error_required: true
+  - from: Validating
+    event: compatible
+    to: WaitingForSchedule
+    snapshot_required: true
+  - from: WaitingForSchedule
+    event: window_open
+    to: WaitingForConditions
+  - from: WaitingForConditions
+    event: conditions_not_met
+    to: WaitingForConditions
+    retry_policy: exponential_backoff
+  - from: WaitingForConditions
+    event: conditions_met
+    to: Downloading
+    resource_lock_required: true
+  - from: Downloading
+    event: download_complete
+    to: Verifying
+  - from: Downloading
+    event: recoverable_error
+    to: RetryScheduled
+    error_required: true
+  - from: Verifying
+    event: verification_passed
+    to: ReadyToInstall
+    snapshot_required: true
+  - from: Verifying
+    event: verification_failed
+    to: Cancelled
+    error_required: true
+  - from: ReadyToInstall
+    event: install_started
+    to: Installing
+    ota_mode_required: true
+    resource_lock_required: true
+  - from: Installing
+    event: install_completed
+    to: Activating
+    snapshot_required: true
+  - from: Installing
+    event: recoverable_error
+    to: Recovery
+    error_required: true
+  - from: Activating
+    event: activation_completed
+    to: HealthChecking
+    snapshot_required: true
+  - from: Activating
+    event: activation_failed
+    to: Recovery
+    error_required: true
+  - from: HealthChecking
+    event: observed_matches_target
+    to: Success
+    evidence_required: true
+  - from: HealthChecking
+    event: observed_differs_from_target
+    to: VersionConflict
+    error_required: true
+  - from: HealthChecking
+    event: evidence_missing
+    to: EvidenceIncomplete
+    error_required: true
+  - from: Recovery
+    event: recovery_completed
+    to: HealthChecking
+    evidence_required: true
+  - from: Recovery
+    event: recovery_failed
+    to: ManualIntervention
+    error_required: true
+  - from: Recovery
+    event: partial_success_allowed
+    to: PartiallySucceeded
+    policy_required: true
+  - from: Paused
+    event: resume
+    to: WaitingForConditions
+  - from: RetryScheduled
+    event: retry_window_open
+    to: WaitingForConditions
+invariants:
+  - id: INV-001
+    rule: install_requires_signature_and_compatibility_and_preconditions
+  - id: INV-002
+    rule: success_requires_observed_version_and_health_evidence
+  - id: INV-003
+    rule: manual_intervention_is_not_automatically_overwritten
+  - id: INV-004
+    rule: duplicate_request_is_idempotent_by_task_component_generation
+  - id: INV-005
+    rule: every_irreversible_action_requires_persisted_snapshot

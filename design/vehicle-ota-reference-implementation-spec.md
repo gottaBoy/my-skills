@@ -3,6 +3,7 @@
 日期：2026-12-26
 依据：`design/vehicle-ota-ai-native-delivery-plan.md`、`design/passenger-car-ota-implementation-backlog.md`
 目标：将现有 ZOTA 演进为可被开发、测试、审计和量产 Gate 直接使用的整车 OTA 实施规格
+实施模板：`design/ota-implementation-kit/`
 
 ## 一、实施决策
 
