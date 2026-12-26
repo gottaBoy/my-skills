@@ -754,3 +754,248 @@ Schema/接口兼容检查
 ```text
 目标可证明、过程可控制、结果可确认、失败可恢复、责任可追溯。
 ```
+
+## 十四、进一步优化方案
+
+前十三章已经可以支持开发拆分，但要降低量产风险，还需要补上以下优化。它们不是另起一套平台，而是对现有契约、状态机和发布流程做收敛。
+
+### 14.1 用证据链替代“功能已完成”
+
+每个高风险需求都必须形成四段证据链：
+
+```text
+需求/法规
+  -> 设计控制
+  -> 验证结果
+  -> 运行证据
+```
+
+| 需求 | 设计控制 | 验证 | 运行证据 |
+| --- | --- | --- | --- |
+| 未授权镜像不得安装 | Manifest/制品签名、车端验签、信任根 | 篡改、过期、未知签发者测试 | 验签事件、错误码、审计记录 |
+| 车辆条件不满足不得刷写 | Policy Engine、信号有效期和安全默认值 | P 挡/车速/电量/网络场景测试 | 车辆信号快照、等待事件 |
+| 关键 ECU 失败不能误报成功 | 版本读回、Boot 状态、健康检查和基线对账 | 刷写失败、启动失败、版本不一致测试 | 组件状态、恢复动作、最终基线 |
+| 断电后必须可恢复 | 事务快照、原子持久化、A/B/救援 | 每个不可逆阶段断电测试 | 恢复决策、启动日志和证据引用 |
+| 灰度异常必须停止放量 | Campaign 门禁、指标阈值、批次状态机 | 模拟异常指标和服务重启 | 暂停事件、批次快照、审批记录 |
+
+建议新增 `evidence_id`，由需求、设计、测试、运行事件和发布记录共同引用。没有证据链的需求不能作为量产完成项关闭。
+
+### 14.2 建立事实优先级，禁止云端“自说自话”
+
+同一组件出现多个版本事实时，必须使用固定优先级：
+
+```text
+Bootloader/ECU 读回事实
+  > 应用健康检查事实
+  > OTA Master 本地事务事实
+  > 云端反馈事实
+  > 云端目标版本
+```
+
+具体规则：
+
+1. 云端目标版本只能表示期望状态，不能覆盖车辆实际版本；
+2. OTA Master 的缓存不能覆盖 ECU 读回和 Bootloader 状态；
+3. 版本事实冲突时进入 `VersionConflict`，不能自动标记成功；
+4. `VersionConflict` 必须触发重新盘点、远程诊断或人工救援；
+5. 云端对账任务只能修正云端库存，不能直接修改车辆实际状态。
+
+建议新增状态：
+
+```text
+VersionConflict
+InventoryStale
+EvidenceIncomplete
+```
+
+这三个状态必须是可观测、可告警、可生成售后工单的终态，不允许长期隐藏在 `Running` 中。
+
+### 14.3 不把所有 ECU 都假设成“可回滚”
+
+回滚能力必须按实际硬件和 Bootloader 能力建模：
+
+| ECU 类型 | 可用机制 | 正确策略 |
+| --- | --- | --- |
+| Linux A/B | 旧槽位保留、启动确认、自动切槽回退 | 可自动回滚，必须验证旧槽位可启动 |
+| 支持双 Bank 的 MCU | Bank 切换、Boot 状态和版本确认 | 按 ECU 原生能力回退 |
+| 仅单 Bank 的 MCU | 无可靠旧镜像 | 不宣称自动回滚，使用恢复镜像、诊断救援或人工接管 |
+| Gateway | 依赖 Bootloader 和网络拓扑 | 失败时停止相关 ECU，优先保证诊断和救援通路 |
+| 标定/配置 | 版本和兼容矩阵控制 | 保留上一版本，失败时恢复配置或进入安全默认值 |
+
+Manifest 中的 `rollback.strategy` 必须从 ECU 能力目录生成，不能由发布人员手工填写一个不存在的策略。没有原生回滚能力的 ECU，应明确标记：
+
+```yaml
+rollback:
+  strategy: recovery_only
+  automatic: false
+  requires_manual_intervention: true
+```
+
+### 14.4 用策略 Profile 收敛乘用车和商用车差异
+
+不要在 OTM 核心代码中写大量车型条件分支。建议将差异放入经过签名的策略 Profile：
+
+```yaml
+profile_id: commercial_fleet_cn_v1
+vehicle_type: commercial
+condition_policy:
+  require_parked: true
+  require_driver_authorization: true
+  allow_deferred_install: true
+  protect_active_route: true
+failure_policy:
+  safety_critical: manual_intervention
+  non_critical: partial_success_with_work_order
+operation_policy:
+  allowed_windows: [depot, maintenance]
+  max_vehicle_unavailable_minutes: 30
+  offline_grace_hours: 168
+consent_policy:
+  source: fleet_operator
+  require_hmi_confirmation: false
+```
+
+乘用车和商用车只替换 `Policy Profile`，共享以下代码：
+
+```text
+Manifest 校验
+Plan Builder
+DAG Scheduler
+Transaction Manager
+Adapter Runtime
+Recovery Manager
+Event Reporter
+```
+
+策略 Profile 必须签名、版本化、可回滚，并在任务开始时固化到 `policy_hash`。任务执行中不能因为云端策略变更而静默改变升级行为。
+
+### 14.5 增加量化 SLO，但不虚构成功率
+
+建议将指标分成“安全硬门槛”和“运营目标”，不要用一个成功率掩盖不同问题：
+
+| 指标 | 类型 | 建议门槛/目标 | 统计说明 |
+| --- | --- | --- | --- |
+| 未签名或篡改包进入安装 | 安全硬门槛 | 0 | 任何一次都阻断发布并触发安全事件 |
+| 关键 ECU 未确认启动却上报成功 | 安全硬门槛 | 0 | 以 ECU/Bootloader 事实为准 |
+| 不可解释终态 | 可靠性硬门槛 | 0 | `Unknown`/长期 `Running` 必须自动告警 |
+| 断电恢复覆盖率 | 可靠性硬门槛 | 100% 关键阶段有测试结论 | 不是要求每次随机断电都成功，而是每阶段有验证证据 |
+| 版本基线一致率 | 运营目标 | 先导阶段按车型定义 | 分母包含离线、失败和人工救援车辆 |
+| 任务完成率 | 运营目标 | 按版本和车队设定 | 必须区分下载、安装、激活和版本确认 |
+| 恢复成功率 | 运营目标 | 按 ECU 类型设定 | 自动恢复和人工救援分开统计 |
+| P95 任务时长 | 运营目标 | 按升级包和网络条件设定 | 从任务接受到最终版本确认 |
+| 灰度暂停时延 | 运营目标 | 定义分钟级阈值 | 从指标越阈到停止新增批次 |
+
+运营指标必须保存样本量、车型、硬件、网络、版本、时间范围、失败定义和是否包含人工救援。没有这些维度的“99.9%”不具备决策意义。
+
+### 14.6 补齐 AI 生成物的供应链治理
+
+AI 生成代码、测试和文档也属于软件开发供应链，建议为每个 AI 产物保存：
+
+```text
+artifact_id
+source_repository
+model_provider/model_version
+prompt_or_task_reference
+input_document_hashes
+generated_at
+human_reviewer
+review_result
+final_commit
+test_evidence
+```
+
+以下内容必须脱敏后才能进入外部模型：
+
+- 生产私钥、证书私钥和车辆认证凭据；
+- VIN、用户身份、精确位置和可关联的运营数据；
+- 未公开的车型网络拓扑和安全漏洞细节；
+- 供应商保密协议覆盖的 ECU 协议和镜像内容。
+
+AI 使用还应增加三条 CI 规则：
+
+1. 生成代码必须经过仓库静态扫描和依赖扫描；
+2. 生成的测试不得被自动标记为“已通过”，只能标记为候选用例；
+3. 生产 Release 必须记录人工评审人和最终 commit，不能只记录模型输出。
+
+### 14.7 优化云车一致性模型
+
+建议把云车交互拆成四类事实，而不是只使用一个任务状态：
+
+```text
+Desired State     云端希望车辆达到的目标
+Observed State    车辆实际采集到的版本和健康
+Execution State   当前升级事务执行到哪一阶段
+Evidence State    是否拥有足够证据证明结果
+```
+
+只有满足以下条件才能生成 `Success`：
+
+```text
+Desired State == Observed State
+AND Execution State == Completed
+AND Evidence State == Complete
+```
+
+建议云端查询接口至少返回：
+
+```json
+{
+  "desired": {"release_id": "...", "baseline": "..."},
+  "observed": {"baseline": "...", "source": "ecu_readback"},
+  "execution": {"phase": "health_check", "state": "success"},
+  "evidence": {"complete": true, "refs": ["..."]},
+  "reconciliation": {"state": "consistent"}
+}
+```
+
+### 14.8 增加灾备和发布回退演练
+
+除车辆端回滚外，还必须验证云端发布系统故障：
+
+| 场景 | 期望结果 |
+| --- | --- |
+| Release Builder 中断 | 已签名 Release 不损坏，未完成 Release 不可发布 |
+| HawkBit 重启 | 任务和反馈不丢失，车辆端重复请求幂等 |
+| 数据库只读 | 禁止写入不完整状态，恢复后继续对账 |
+| 对象存储不可用 | 已下载车辆可继续安装，未下载车辆进入等待 |
+| Campaign 服务故障 | 在途车辆按车端策略执行，新批次不继续放量 |
+| 指标系统故障 | 安全上采取保守策略，不能因无指标而自动扩大批次 |
+| 签名服务不可用 | 不生成未签名 Release，不使用绕过流程的临时密钥 |
+
+### 14.9 两周优化任务
+
+| ID | 任务 | 主责 | 输出 | 优先级 |
+| --- | --- | --- | --- | --- |
+| OPT-01 | 增加 Desired/Observed/Execution/Evidence 四态模型 | 云平台/OTM | 状态 Schema、查询 API、对账规则 | P0 |
+| OPT-02 | 建立 ECU 回滚能力目录 | BSP/诊断/车型 | ECU Capability Registry | P0 |
+| OPT-03 | 为乘用车/商用车定义 Policy Profile | 架构/车型/运营 | 签名 Profile、策略测试 | P0 |
+| OPT-04 | 为关键状态增加 VersionConflict/EvidenceIncomplete | OTM/云平台 | 状态迁移、错误码、告警 | P0 |
+| OPT-05 | 增加安全硬门槛和运营 SLO | QA/SRE/发布 | 指标定义和 Dashboard | P0 |
+| OPT-06 | 建立 AI 产物登记和人工评审字段 | DevSecOps/合规 | CI 字段、审计记录 | P1 |
+| OPT-07 | 增加云端灾备演练脚本 | SRE/云平台 | Runbook、演练报告 | P1 |
+| OPT-08 | 将证据链字段加入任务看板 | PM/SUMS/QA | evidence_id 关联模型 | P1 |
+
+## 十五、优化后的推荐实施顺序
+
+```text
+先冻结车型和标准适用性
+  -> 增加 Desired/Observed/Execution/Evidence 四态
+  -> 建立 ECU 回滚能力目录
+  -> 用签名 Policy Profile 统一乘用车/商用车差异
+  -> 以 Adapter Facade 包装现有执行器
+  -> 先跑虚拟 ECU 和故障矩阵
+  -> 再接真实 Linux A/B、DoIP Gateway 和 MCU
+  -> 完成断电、验签、启动失败、版本冲突和灾备演练
+  -> 通过 HIL 和内部实车 Gate
+  -> 受控先导，按 SLO 自动暂停或人工放量
+```
+
+优化后的核心原则是：
+
+```text
+不以 AI 输出代替工程证据
+不以云端期望代替车辆事实
+不以传输完成代替升级成功
+不以“可回滚”描述没有回滚能力的 ECU
+不以乘用车策略直接覆盖商用车运营约束
+```

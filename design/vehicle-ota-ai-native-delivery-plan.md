@@ -2,6 +2,7 @@
 
 日期：2026-12-26
 依据：`design/passenger-car-ota-architecture-comparison.md`、`design/passenger-car-ota-implementation-backlog.md`
+实施规格：`design/vehicle-ota-reference-implementation-spec.md`
 适用范围：以现有 ZOTA 为基础，建设满足乘用车或商用车量产要求的整车 OTA 能力
 
 ## 一、先给结论
