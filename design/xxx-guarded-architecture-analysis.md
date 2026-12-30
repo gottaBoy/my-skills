@@ -414,3 +414,85 @@ dial tcp ${PROXY_HOST}:${PROXY_PORT}: i/o timeout
 ```
 
 当前文档清单覆盖主要直接依赖，不等同于完整的传递依赖清单。正式发布前应对四个镜像分别生成 SBOM，并以 SBOM 结果补齐 OpenSSL、zlib、libssh2、nghttp2 等间接依赖的许可证信息。
+
+## 17. 依赖分级与许可证风险分级
+
+依赖等级描述对系统运行的影响，许可证风险等级描述商业交付时的合规优先级。两者不是同一个维度：一个项目可能是间接依赖，但许可证风险仍然较高。
+
+### 17.1 核心直接依赖
+
+这些项目直接参与系统启动、网络出口、桌面访问或安全隔离，替换或升级时需要回归验证。
+
+| 依赖 | 直接作用 | 运行影响 | 许可证关注点 |
+| --- | --- | --- | --- |
+| `sing-box` | TUN、代理、DNS、路由 | 最高；异常会导致公网不可用或路由泄漏风险 | GPL-3.0-or-later；包含项目名称和关联声明限制 |
+| `nftables` | Relay/Net 出口防火墙和 Kill Switch | 最高；规则错误会导致断网或安全边界失效 | GPL-2.0-or-later；修改或分发时保留许可证和源码义务 |
+| Docker Engine / Moby | 容器、网络命名空间、卷、端口映射 | 最高；决定整个运行环境是否可用 | Apache-2.0 |
+| Docker Compose | 服务编排、依赖顺序、健康检查 | 高；影响启动和验收流程 | Apache-2.0 |
+| Selkies | 浏览器桌面、视频和交互通道 | 高；异常会导致桌面 UI 不可用 | MPL-2.0；修改受许可文件时需要履行文件级披露义务 |
+| BusyBox | Relay/Net/TUN 基础命令和启动脚本 | 高；影响健康检查和网络初始化 | GPL-2.0-only；发布镜像时需要保留对应许可证和源码信息 |
+| s6-overlay | Desktop 容器初始化和服务守护 | 中高；影响 Desktop 进程生命周期 | ISC，风险较低但仍需保留版权声明 |
+
+### 17.2 间接或基础依赖
+
+这些项目主要由 Desktop 基础镜像、操作系统发行版或辅助工具链带入，不一定由 `compose.yaml` 直接声明，但会出现在最终镜像或运行环境中。
+
+| 依赖 | 来源/作用 | 依赖级别 | 处理建议 |
+| --- | --- | --- | --- |
+| Linux kernel 网络能力 | Network Namespace、TUN/TAP、veth、路由和 nftables 内核支持 | 基础平台 | 固定 Docker Desktop/VM 版本并记录宿主环境 |
+| LinuxServer.io Webtop | Desktop 镜像基础环境 | 高间接依赖 | 记录具体镜像 digest；核对上游 GPL-3.0 与当前内部镜像许可证差异 |
+| Xfce | 图形桌面环境 | 中间接依赖 | 以发行版包清单拆分 GPL/LGPL 组件 |
+| X.Org / Xvfb | 虚拟显示器 | 中间接依赖 | 记录具体 X.Org 包和许可证文件 |
+| PulseAudio | 音频服务 | 低至中间接依赖 | 记录 LGPL 许可证和依赖版本 |
+| D-Bus | Desktop 进程间通信 | 中间接依赖 | 以发行版包的版权文件为准，避免按项目名统一归类 |
+| Python | `hostrun` 辅助脚本运行时 | 中间接依赖 | 记录 Python 版本及 PSF-2.0 许可证 |
+| OpenSSH | `hostrun` 宿主机调用通道 | 可选依赖 | 未启用 hostrun 时可从最小镜像中移除或隔离 |
+| tmux | 宿主机后台任务保持 | 可选依赖 | 仅 hostrun 后台任务需要 |
+| curl / netcat | 健康检查和验收脚本 | 辅助依赖 | 可替换，但替换后需回归检查脚本行为 |
+| OpenSSL、zlib、libssh2、nghttp2 等 | curl、Python、网络库的传递依赖 | 传递依赖 | 通过 SBOM 获取具体版本和许可证，不手工猜测 |
+
+### 17.3 许可证风险分级
+
+这里的风险等级是发布前的处理优先级，不是对许可证义务的最终法律解释。
+
+#### 高风险：商业发布前必须完成审查
+
+| 项目/组件 | 风险原因 | 必须动作 |
+| --- | --- | --- |
+| 当前内部 Desktop 镜像 | OCI 元数据声明 `PolyForm-Noncommercial-1.0.0` | 确认商业使用、内部部署、客户交付和再分发是否被允许；必要时取得授权或替换基础镜像 |
+| `sing-box` | GPL-3.0-or-later，且项目许可证包含名称/关联限制 | 固定版本；保留许可证；确认是否修改；分发修改版本时准备对应源码和声明 |
+| BusyBox | GPL-2.0-only | 保留 BusyBox 许可证和源码获取方式；核对是否包含修改版或静态链接产物 |
+| Webtop 及其中 GPL 组件 | Desktop 基础镜像包含 GPL 组件，内部镜像许可证与上游许可证可能不同 | 生成镜像 SBOM，逐层确认实际许可证和内部修改范围 |
+
+#### 中风险：需要保留声明并核对修改范围
+
+| 项目/组件 | 风险原因 | 必须动作 |
+| --- | --- | --- |
+| Selkies | MPL-2.0，修改文件的分发存在披露要求 | 保留 LICENSE/NOTICE；记录是否修改 Selkies 文件；按 MPL 要求提供修改内容 |
+| Xfce、X.Org、D-Bus | 多组件、多许可证组合 | 按 Debian/Ubuntu 或实际基础镜像包清单逐包生成许可证清单 |
+| nftables | GPL-2.0-or-later，属于网络安全关键组件 | 如果只使用未修改系统包，保留许可证；如果修改或重新打包，评估源码提供义务 |
+
+#### 低风险：保留版权和许可证即可
+
+| 项目/组件 | 许可证 | 处理方式 |
+| --- | --- | --- |
+| Docker Engine / Moby | Apache-2.0 | 保留许可证和 NOTICE |
+| Docker Compose | Apache-2.0 | 保留许可证和 NOTICE |
+| s6-overlay | ISC | 保留版权声明 |
+| Python | PSF-2.0 | 保留 Python 许可证 |
+| OpenSSH | BSD 风格许可证 | 保留 OpenSSH 许可证及组件声明 |
+| tmux | ISC | 保留版权声明 |
+| curl | curl License | 保留版权和许可证说明 |
+| PulseAudio | LGPL-2.1-or-later | 保留许可证并记录动态链接/修改情况 |
+
+### 17.4 最终发布前的分级验收
+
+```text
+第一步：锁定四个镜像 digest 和基础镜像版本
+  -> 第二步：分别为 relay/net/tun/desktop 生成 SBOM
+  -> 第三步：按直接依赖、基础依赖、传递依赖分类
+  -> 第四步：优先审查 PolyForm、GPL、MPL 组件
+  -> 第五步：收集 LICENSE、COPYING、NOTICE 和源码获取地址
+  -> 第六步：确认内部修改、再分发和商业交付边界
+  -> 第七步：完成法务/开源合规审批后再发布
+```
