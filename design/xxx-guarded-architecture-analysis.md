@@ -347,3 +347,70 @@ dial tcp ${PROXY_HOST}:${PROXY_PORT}: i/o timeout
 ```
 
 该方案的关键安全假设是：Desktop 只能通过 Net/TUN/Relay 出网，且 Relay 只能访问固定代理。部署时最需要关注的是 Docker 网段不能覆盖代理地址、宿主机代码挂载范围以及 hostrun 的权限边界。
+
+## 16. 开源项目与许可证
+
+以下清单基于当前运行容器、Compose 配置、镜像 OCI 元数据和上游项目许可证整理。它区分了直接使用的开源项目、Desktop 镜像中的基础组件以及 Zeron 自研封装。
+
+### 16.1 核心开源项目
+
+| 项目 | 用途 | 许可证 | GitHub 仓库/官方源码 | 当前证据 |
+| --- | --- | --- | --- | --- |
+| [sing-box](https://github.com/SagerNet/sing-box) | TUN、SOCKS5、HTTP Proxy、DNS 和路由转发 | GPL-3.0-or-later；项目许可证还限制未经许可使用项目名称或暗示关联 | [SagerNet/sing-box](https://github.com/SagerNet/sing-box) | `tun` 进程运行 `sing-box run`；Relay、Net、TUN 镜像 OCI 元数据指向该项目 |
+| nftables | 出口防火墙、默认拒绝和 Kill Switch | GPL-2.0-or-later | 官方源码：[git.netfilter.org/nftables](https://git.netfilter.org/nftables/)；无统一官方 GitHub 仓库 | `relay` 和 `net` 中加载 `nft` 规则 |
+| [Docker Engine / Moby](https://github.com/moby/moby) | 容器运行、网络命名空间、卷和端口映射 | Apache-2.0 | [moby/moby](https://github.com/moby/moby) | 宿主机运行 Docker Engine |
+| [Docker Compose](https://github.com/docker/compose) | 多容器编排、依赖启动和健康检查 | Apache-2.0 | [docker/compose](https://github.com/docker/compose) | 使用 `compose.yaml` 和 `docker compose` |
+| [BusyBox](https://busybox.net/) | Relay、Net、TUN 镜像中的基础命令环境 | GPL-2.0-only | [mirror/busybox](https://github.com/mirror/busybox)（GitHub 镜像） | 运行时可见 BusyBox 及其 `ip`、`nc` 等工具 |
+| [Selkies](https://github.com/selkies-project/selkies) | 浏览器远程桌面、视频编码和桌面 Web UI | MPL-2.0 | [selkies-project/selkies](https://github.com/selkies-project/selkies) | Desktop 进程运行 `selkies`，Compose 使用多个 `SELKIES_*` 参数 |
+| [s6-overlay](https://github.com/just-containers/s6-overlay) | Desktop 容器初始化和服务进程管理 | ISC | [just-containers/s6-overlay](https://github.com/just-containers/s6-overlay) | Desktop 进程包含 `s6-svscan`、`s6-supervise` |
+
+`sing-box` 是当前方案最核心的代理组件。它同时承担 TUN 入站、SOCKS5 出站、HTTP 代理转发和 DNS 路由功能。
+
+### 16.2 Desktop 镜像中的开源基础组件
+
+| 项目 | 用途 | 许可证说明 | GitHub 仓库/官方源码 |
+| --- | --- | --- | --- |
+| [LinuxServer.io Webtop](https://github.com/linuxserver/docker-webtop) | Linux 图形桌面基础镜像 | 上游仓库许可证为 GPL-3.0；当前内部 Desktop 镜像 OCI 元数据声明为 `PolyForm-Noncommercial-1.0.0`，应按当前镜像许可证执行 | [linuxserver/docker-webtop](https://github.com/linuxserver/docker-webtop) |
+| [Xfce](https://www.xfce.org/) | Linux 桌面环境 | 组件混合使用 GPL/LGPL，需按具体组件核验 | [xfce-mirror/xfce4-session](https://github.com/xfce-mirror/xfce4-session)（GitHub 镜像；Xfce 官方代码在 GitLab） |
+| [X.Org / Xvfb](https://www.x.org/) | 虚拟显示器 | 以 X.Org 具体组件许可证为准，常见为 MIT/X11 风格许可证 | [xorg/xserver](https://gitlab.freedesktop.org/xorg/xserver)（官方 GitLab；无统一官方 GitHub 仓库） |
+| [PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/) | 音频服务 | LGPL-2.1-or-later | [pulseaudio/pulseaudio](https://github.com/pulseaudio/pulseaudio) |
+| [D-Bus](https://www.freedesktop.org/wiki/Software/dbus/) | 桌面进程间通信 | 通常为 AFL-2.1 或 GPL-2.0-or-later，按发行版包文件核验 | [dbus/dbus](https://gitlab.freedesktop.org/dbus/dbus)（官方 GitLab；无统一官方 GitHub 仓库） |
+| [Python](https://www.python.org/) | `hostrun-bridge.py` 和容器内辅助脚本运行时 | PSF-2.0 | [python/cpython](https://github.com/python/cpython) |
+| [OpenSSH](https://www.openssh.com/) | `hostrun` 的 SSH 通道 | BSD 风格许可证及 OpenSSH 组件许可证 | [openssh/openssh-portable](https://github.com/openssh/openssh-portable) |
+| [tmux](https://github.com/tmux/tmux) | 宿主机后台任务保持、查看和恢复 | ISC | [tmux/tmux](https://github.com/tmux/tmux) |
+| [curl](https://curl.se/) | 公网出口检查和本地 UI 检查 | curl License，MIT 风格许可证 | [curl/curl](https://github.com/curl/curl) |
+
+### 16.3 非开源或内部封装部分
+
+下列内容不能直接视为上游开源项目：
+
+- `xxx-guarded-relay`、`xxx-guarded-net`、`xxx-guarded-tun` 和 `xxx-desktop` 镜像本身是内部构建产物；
+- `compose.yaml`、`manage.sh`、nftables 模板和 Kill Switch 测试脚本是内部部署代码；
+- `hostrun` 和 `hostrun-bridge.py` 是内部宿主机调用封装；
+- 飞连代理属于公司或商业网络服务；
+- Claude Code 不是开源项目；
+- Harbor 镜像仓库是内部基础设施；
+- Docker Desktop 发行版包含商业组件，不能简单等同于 Docker Engine 和 Compose 的 Apache-2.0 许可证。
+
+### 16.4 许可证合规注意事项
+
+1. 不能因为底层使用开源项目，就将整个 `xxx-guarded` 声明为开源软件。
+2. `sing-box` 和 BusyBox 涉及 GPL 义务；如果对其进行修改并分发对应二进制，应保留许可证并评估源码提供义务。
+3. Selkies 使用 MPL-2.0，若修改了 Selkies 的受许可文件并进行分发，应按照 MPL 要求提供相应修改内容。
+4. 当前 Desktop 镜像元数据声明 `PolyForm-Noncommercial-1.0.0`，商业交付前必须确认该镜像及其修改版本的使用范围。
+5. Webtop、Xfce、X.Org、D-Bus 等组件可能是多许可证组合，不能只看项目名称判断整个镜像的许可证。
+6. 发布版本应固定镜像 digest，并保存对应版本的 SBOM、许可证文件和 NOTICE 文件。
+7. 许可证最终应以实际构建产物中的包版本、镜像层和许可证文件为准，而不是只以当前文档中的上游项目链接为准。
+
+### 16.5 建议的发布检查
+
+```text
+锁定镜像 digest
+  -> 生成容器 SBOM
+  -> 导出所有依赖许可证和 NOTICE
+  -> 标记 GPL/MPL/PolyForm 组件
+  -> 核对内部修改和源码提供义务
+  -> 进行商业发布审批
+```
+
+当前文档清单覆盖主要直接依赖，不等同于完整的传递依赖清单。正式发布前应对四个镜像分别生成 SBOM，并以 SBOM 结果补齐 OpenSSL、zlib、libssh2、nghttp2 等间接依赖的许可证信息。
